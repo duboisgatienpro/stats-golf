@@ -217,7 +217,7 @@
     out += '<div class="bloc">' + line('Putts', rep(5), opts('putts', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4+']])) +
       line('1er putt', rep(6), opts('dist', [['<1', '<1 m'], ['1-2', '1–2'], ['2-4', '2–4'], ['4-8', '4–8'], ['8-15', '8–15'], ['15+', '15+']]), h.putts === 0) + '</div>';
     var p = AN.pens(h);
-    out += '<div class="bloc">' + line('Pénalité', rep(h.par > 3 ? 3 : 2), (h.par > 3 ? [['tee', 'Départ']] : []).concat([['app', h.par > 3 ? 'Approche' : 'Départ'], ['short', 'Petit jeu']]).map(function (o) { return chip(o[1] + (p[o[0]] > 1 ? ' ×' + p[o[0]] : ''), p[o[0]] > 0, 'pen', o[0]); }).join('')) +
+    out += '<div class="bloc">' + line('Pénalité', rep(h.par > 3 ? 3 : 2), (h.par > 3 ? [['tee', 'départ']] : []).concat([['app', h.par > 3 ? 'approche' : 'départ'], ['short', 'petit jeu']]).map(function (o) { return chip('+' + (p[o[0]] || 1) + ' ' + o[1], p[o[0]] > 0, 'pen', o[0]); }).join('')) +
       line('Score', rep(6), [-2, -1, 0, 1, 2, 3].map(function (d) {
         var v = h.par + d, on = h.score === v || (d === 3 && h.score > v) ? true : (h.score == null && (sug === v || (d === 3 && sug > v)) ? 'sug' : false);
         var shown = d === 3 ? Math.max(v, h.score == null ? (sug || 0) : h.score) : v;
