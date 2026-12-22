@@ -7,6 +7,7 @@
   var CLUBS = [['D', 'Driver'], ['B', 'Bois'], ['H', 'Hybride'], ['F', 'Fer']];
   var NAMES = { '-3': 'Albatros', '-2': 'Eagle', '-1': 'Birdie', '0': 'Par', '1': 'Bogey', '2': 'Double', '3': 'Triple' };
   var KEY = 'statsgolf.v1';
+  var AN = window.SG_analyse;
 
   /* ---------- stockage ---------- */
   function load() {
@@ -27,7 +28,7 @@
   var ui = {
     screen: db.player ? 'home' : 'welcome',
     tab: 'new',
-    setup: Object.assign({ course: 'brigode', range: 'all', tee: 'Jaune', kind: 'comp', newName: '' }, db.lastSetup || {}),
+    setup: Object.assign({ course: 'brigode', range: 'all', tee: 'Jaune', kind: 'comp', mode: 'simple', newName: '' }, db.lastSetup || {}),
     viewId: null,
     histPlayer: null,
     yearSel: null
@@ -39,7 +40,13 @@
   function pct(a, b) { return b ? Math.round(100 * a / b) + ' %' : '–'; }
   function dateFr(iso) { return new Date(iso).toLocaleDateString('fr-FR'); }
   function blank(pars) { return pars.map(function (p) { return { par: p, club: p > 3 ? 'D' : null, tee: null, green: null, putts: null, dist: null, score: null, bunker: false, pen: false }; }); }
-  function suggest(h) { if (h.putts == null || h.green == null) return null; return h.green === 'hit' ? h.par - 2 + h.putts : h.par - 1 + h.putts; }
+  function suggest(h, adv) {
+    if (h.putts == null || h.green == null) return null;
+    if (adv) return h.par - 2 + (h.green === 'hit' ? 0 : 1) + h.putts + (h.pen ? 1 : 0);
+    return h.green === 'hit' ? h.par - 2 + h.putts : h.par - 1 + h.putts;
+  }
+  /* Position proposée avant l'approche, d'après le départ (par 4 seulement). */
+  function suggestLie(h) { return h.par === 4 && h.tee ? (h.tee === 'fw' ? 'fw' : 'rough') : null; }
   function teeDot(name) { return (TEE_COLORS.filter(function (t) { return t[0] === name; })[0] || ['', '#FFFFFF'])[1]; }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   var toastTimer;
@@ -57,14 +64,15 @@
     var played = holes.filter(function (x) { return x.score != null; });
     var fwHoles = played.filter(function (x) { return x.par > 3 && x.tee; });
     var cnt = function (arr, k, v) { return arr.filter(function (x) { return x[k] === v; }).length; };
-    var missed = played.filter(function (x) { return x.green && x.green !== 'hit'; });
+    var adv = r.mode === 'adv';
+    var missed = played.filter(function (x) { return x.green && !AN.isGir(x, adv); });
     var sand = played.filter(function (x) { return x.bunker; });
     var s = {
       holes: holes, played: played.length,
       total: played.reduce(function (a, x) { return a + x.score; }, 0),
       par: played.reduce(function (a, x) { return a + x.par; }, 0),
       fw: cnt(fwHoles, 'tee', 'fw'), fwN: fwHoles.length, fwL: cnt(fwHoles, 'tee', 'l'), fwR: cnt(fwHoles, 'tee', 'r'),
-      gir: cnt(played, 'green', 'hit'), girN: played.filter(function (x) { return x.green; }).length,
+      gir: played.filter(function (x) { return AN.isGir(x, adv); }).length, girN: played.filter(function (x) { return x.green; }).length,
       gShort: cnt(missed, 'green', 'short'), gLong: cnt(missed, 'green', 'long'), gL: cnt(missed, 'green', 'l'), gR: cnt(missed, 'green', 'r'),
       putts: played.reduce(function (a, x) { return a + (x.putts || 0); }, 0),
       puttsN: played.filter(function (x) { return x.putts != null; }).length,
@@ -141,6 +149,9 @@
       return '<button type="button" class="chip tee' + (s.tee === t[0] ? ' on' : '') + '" aria-pressed="' + (s.tee === t[0]) + '" data-act="tee" data-arg="' + t[0] + '"><b><i class="dot" style="background:' + t[1] + '"></i>' + t[0] + '</b>' + (len ? '<span class="m">' + len + '</span>' : '') + '</button>';
     }).join('') + '</div></div>';
     out += '<div class="col"><div class="lbl">Type de partie</div><div class="grid g2">' + chip('Compétition', s.kind === 'comp', 'kind', 'comp') + chip('Amicale', s.kind === 'friendly', 'kind', 'friendly') + '</div></div>';
+    out += '<div class="col"><div class="lbl">Formule de saisie</div><div class="grid g2">' + [['simple', 'Partie simple', 'La saisie express'], ['adv', 'Partie stats avancées', '1 ou 2 touches de plus par trou']].map(function (o) {
+      return '<button type="button" class="chip tee' + (s.mode === o[0] ? ' on' : '') + '" aria-pressed="' + (s.mode === o[0]) + '" data-act="mode" data-arg="' + o[0] + '"><b>' + o[1] + '</b><span class="m">' + o[2] + '</span></button>';
+    }).join('') + '</div></div>';
     out += '<button type="button" class="btn" data-act="begin">Commencer la partie</button>';
     if (isNew) out += '<p class="note">Le par de chaque trou se règle pendant la partie ; il est mémorisé pour la prochaine fois.</p>';
     return out;
@@ -152,7 +163,8 @@
     var learning = !!r.learning;
     var dist = c && c.tees && c.tees[r.tee] ? c.tees[r.tee][i] : null;
     var st = stats(r);
-    var sug = suggest(h);
+    var adv = r.mode === 'adv';
+    var sug = suggest(h, adv);
     var info = dist ? 'Départ ' + r.tee.toLowerCase() + ' · hcp ' + c.hcp[i] : esc(r.courseName);
     var out = '<div class="row"><button type="button" class="retour" data-act="prev" aria-label="Trou précédent"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#17241C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>' +
       '<div style="flex:1;min-width:0"><div class="row" style="gap:6px"><div class="trou">Trou ' + (i + 1) + '</div>' + (dist ? '<div class="dist"><i class="dot" style="width:11px;height:11px;background:' + teeDot(r.tee) + '"></i>' + dist + ' m</div>' : '') + '</div>' +
@@ -160,6 +172,7 @@
       '<div class="col" style="align-items:flex-end;gap:2px"><div class="lbl s" style="font-size:10px">Par</div>' +
       (learning ? '<div class="row" style="gap:4px">' + [3, 4, 5].map(function (p) { return '<button type="button" class="chip' + (h.par === p ? ' on' : '') + '" style="width:34px;height:36px;border-radius:9px" data-act="par" data-arg="' + p + '">' + p + '</button>'; }).join('') + '</div>'
         : '<div class="par">' + h.par + '</div>') + '</div></div>';
+    if (adv) return out + holeAdv(h, sug) + '<button type="button" class="btn" data-act="next">' + (i === rg[2] ? 'Terminer la partie' : 'Trou suivant') + '</button>';
     if (h.par > 3) {
       out += '<div class="col" style="gap:5px"><div class="row" style="gap:6px"><div class="lbl s" style="width:50px;flex:none">Départ</div><div class="grid g4" style="flex:1;gap:4px">' +
         CLUBS.map(function (o) { return chip(o[1], h.club === o[0], 'set', 'club:' + o[0], 'sm'); }).join('') + '</div></div>' +
@@ -184,6 +197,78 @@
     return out;
   }
 
+  /* Saisie avancée : une ligne par information, tout tient sur un écran d'iPhone. */
+  function holeAdv(h, sug) {
+    var line = function (label, cols, chips, off) { return '<div class="la' + (off ? ' off' : '') + '"><div class="lbl s">' + label + '</div><div class="grid" style="grid-template-columns:' + cols + '">' + chips + '</div></div>'; };
+    var rep = function (n) { return 'repeat(' + n + ',minmax(0,1fr))'; };
+    var opts = function (key, list, sugg) { return list.map(function (o) { return chip(o[1], h[key] === o[0] ? true : (h[key] == null && sugg === o[0] ? 'sug' : false), 'set', key + ':' + o[0]); }).join(''); };
+    var out = '';
+    if (h.par > 3) {
+      out += '<div class="bloc">' + line('Club', rep(4), opts('club', CLUBS)) +
+        line('Départ', rep(3), opts('tee', [['l', 'Gauche'], ['fw', 'Fairway'], ['r', 'Droite']])) + '</div>';
+    }
+    out += '<div class="bloc">';
+    if (h.par > 3 || !h.len) out += line('Approche', rep(4), opts('appDist', [['<50', '<50 m'], ['50-100', '50–100'], ['100-150', '100–150'], ['150+', '150+']]));
+    if (h.par > 3) out += line('Depuis', rep(4), opts('lie', [['fw', 'Fairway'], ['rough', 'Rough'], ['sand', 'Bunker'], ['trees', 'Arbres']], suggestLie(h)));
+    out += line('Green', rep(5), opts('green', [['hit', 'Touché'], ['short', 'Court'], ['long', 'Long'], ['l', 'Gauche'], ['r', 'Droite']])) + '</div>';
+    out += '<div class="bloc">' + line('Putts', rep(5), opts('putts', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4+']])) +
+      line('1er putt', rep(6), opts('dist', [['<1', '<1 m'], ['1-2', '1–2'], ['2-4', '2–4'], ['4-8', '4–8'], ['8-15', '8–15'], ['15+', '15+']]), h.putts === 0) + '</div>';
+    out += '<div class="bloc">' + line('Si besoin', rep(2), [['bunker', 'Bunker green'], ['pen', 'Pénalité']].map(function (o) { return chip(o[1], !!h[o[0]], 'flag', o[0]); }).join('')) +
+      line('Score', rep(6), [-2, -1, 0, 1, 2, 3].map(function (d) {
+        var v = h.par + d, on = h.score === v || (d === 3 && h.score > v) ? true : (h.score == null && (sug === v || (d === 3 && sug > v)) ? 'sug' : false);
+        var shown = d === 3 ? Math.max(v, h.score == null ? (sug || 0) : h.score) : v;
+        return '<button type="button" class="chip score' + (on === true ? ' on' : on === 'sug' ? ' sug' : '') + '" aria-pressed="' + (on === true) + '" data-act="' + (d === 3 ? 'score-plus' : 'score') + '" data-arg="' + v + '"><b>' + shown + '</b><span>' + (d === 3 ? 'ou plus' : NAMES[String(d)]) + '</span></button>';
+      }).join('')) + '</div>';
+    return out;
+  }
+
+  /* ---------- analyse détaillée ---------- */
+  function f1(x) { return (Math.round(x * 10) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1 }); }
+  function sgn(x) { var v = Math.round(x * 10) / 10; return (v > 0 ? '+' : v < 0 ? '−' : '') + f1(Math.abs(v)); }
+  function frac(a) { return a[1] ? a[0] + '/' + a[1] + ' · ' + pct(a[0], a[1]) : '–'; }
+  var ADVICE = { tee: 'les départs', app: 'les approches', short: 'le petit jeu', putt: 'le putting' };
+
+  function sgCard(rounds) {
+    var g = AN.sg(rounds); if (!g) return '';
+    var many = rounds.length > 1, max = Math.max(1, Math.max.apply(null, g.cats.map(function (c) { return Math.abs(c.value || 0); })));
+    return '<div class="carte"><div class="row" style="justify-content:space-between"><h3>Coups gagnés / perdus</h3><span class="est">estimation</span></div>' +
+      (g.worst ? '<div class="prio"><b>Priorité : ' + ADVICE[g.worst.key] + '</b><span>' + sgn(g.worst.value) + ' coup' + (g.worst.value <= -2 ? 's' : '') + (many ? ' par 18 trous' : ' sur cette partie') + '</span></div>' : '') +
+      g.cats.map(function (c) {
+        var w = c.value == null ? 0 : Math.round(50 * Math.abs(c.value) / max);
+        return '<div class="sg"><span class="n">' + c.label + '</span><div class="piste"><i style="' + (c.value < 0 ? 'right:50%;background:var(--orange-fonce)' : 'left:50%;background:var(--marine)') + ';width:' + w + '%"></i></div><span class="v">' + (c.value == null ? '–' : sgn(c.value)) + '</span></div>';
+      }).join('') +
+      '<p class="note" style="margin:0">Par rapport à un joueur scratch (index 0)' + (many ? ', moyenne de ' + g.rounds + ' partie' + (g.rounds > 1 ? 's' : '') + ' avancée' + (g.rounds > 1 ? 's' : '') : '') + '. Trous assez renseignés : ' + g.full + '/' + g.played + '.</p></div>';
+  }
+
+  function detailCards(rounds) {
+    var d = AN.detail(rounds), adv = rounds.some(function (r) { return r.mode === 'adv'; }), many = rounds.length > 1, out = '';
+    var table = function (title, heads, rows) {
+      return '<div class="carte"><h3>' + title + '</h3><div class="det" style="grid-template-columns:1fr repeat(' + (heads.length - 1) + ',auto)">' + heads.map(function (h, i) { return '<span class="h' + (i ? '' : ' g') + '">' + h + '</span>'; }).join('') +
+        rows.map(function (r) { return r.map(function (c, i) { return '<span class="' + (i ? 'v' : '') + '">' + c + '</span>'; }).join(''); }).join('') + '</div></div>';
+    };
+    if (adv) {
+      var A = [['<50', 'Moins de 50 m'], ['50-100', '50–100 m'], ['100-150', '100–150 m'], ['150+', '150 m et plus']].filter(function (k) { return d.app[k[0]][1]; });
+      var L = [['fw', 'Fairway'], ['rough', 'Rough'], ['sand', 'Bunker'], ['trees', 'Arbres']].filter(function (k) { return d.lie[k[0]][1]; });
+      if (A.length) out += table('Greens touchés à l\'approche', ['Distance', 'Touchés'], A.map(function (k) { return [k[1], frac(d.app[k[0]])]; }).concat(L.map(function (k) { return ['Depuis : ' + k[1].toLowerCase(), frac(d.lie[k[0]])]; })));
+      var S = [['other', 'Chips et pitchs'], ['bunker', 'Bunker']].filter(function (k) { return d.short[k[0]][1]; });
+      if (S.length) out += table('Petit jeu', ['Coup', 'À moins de 2 m', 'Up &amp; down'], S.map(function (k) { var s = d.short[k[0]]; return [k[1], s[2] + '/' + s[1], s[0] + '/' + s[1]]; }));
+    }
+    var P = [['<1', 'Moins de 1 m'], ['1-2', '1–2 m'], ['2-4', '2–4 m'], ['4-8', '4–8 m'], ['8-15', '8–15 m'], ['15+', '15 m et plus']].filter(function (k) { return d.putt[k[0]].n; });
+    if (P.length) out += table('Putting selon le 1er putt', ['Distance', 'Rentrés', '3 putts'], P.map(function (k) { var p = d.putt[k[0]]; return [k[1], frac([p.one, p.n]), String(p.three)]; }));
+    var rows = [3, 4, 5].filter(function (p) { return d.par[p][1]; }).map(function (p) { return ['Score moyen sur les par ' + p, (d.par[p][0] / d.par[p][1]).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })]; });
+    if (d.girFw[1]) rows.push(['Greens en régulation depuis le fairway', frac(d.girFw)]);
+    if (d.girMiss[1]) rows.push(['Greens après un départ manqué', frac(d.girMiss)]);
+    if (d.nine.front[1] && d.nine.back[1]) rows.push(['Aller / retour (écart au par sur 9 trous)', sgn(9 * d.nine.front[0] / d.nine.front[1]) + ' / ' + sgn(9 * d.nine.back[0] / d.nine.back[1])]);
+    if (d.bogey[1]) rows.push(['Trou suivant un bogey ou pire', sgn(d.bogey[0] / d.bogey[1]) + ' en moyenne']);
+    if (rows.length) out += table(many ? 'Scores' : 'Scores de la partie', ['', ''], rows);
+    return out;
+  }
+
+  function detailBlock(rounds) {
+    return '<button type="button" class="btn sec" aria-expanded="' + !!ui.showDetail + '" data-act="toggle-detail">' + (ui.showDetail ? 'Masquer l\'analyse détaillée' : 'Voir l\'analyse détaillée') + '</button>' +
+      (ui.showDetail ? detailCards(rounds) : '');
+  }
+
   function bilanHtml(r, fromHistory) {
     var s = stats(r), rg = RANGES[r.range];
     var meta = esc(r.courseName) + ' · ' + esc(r.tee) + (r.range === 'all' ? '' : ' · ' + rg[0]) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale');
@@ -192,6 +277,7 @@
       '<div class="row" style="justify-content:space-between;align-items:baseline"><div class="total">' + s.total + ' (' + fmt(s.diff) + ')</div><div style="font-size:12px;color:var(--label)">' + dateFr(r.date) + '</div></div></div>';
     var tiles = [['Fairways', s.fw + '/' + s.fwN, pct(s.fw, s.fwN)], ['GIR', s.gir + '/' + s.played, pct(s.gir, s.played)], ['Putts', s.putts, '3 putts : ' + s.three], ['Scrambling', s.scr + '/' + s.scrN, pct(s.scr, s.scrN)], ['Sand save', s.sand + '/' + s.sandN, pct(s.sand, s.sandN)]];
     out += '<div class="grid g5" style="gap:5px">' + tiles.map(function (t) { return '<div class="tuile"><div class="t">' + t[0] + '</div><div class="v">' + t[1] + '</div><div class="s">' + t[2] + '</div></div>'; }).join('') + '</div>';
+    out += sgCard([r]);
     out += '<div class="carte"><h3>Score trou par trou</h3><div class="legende"><span><i style="background:var(--marine)"></i>Sous le par</span><span><i style="background:var(--orange-fonce)"></i>Au-dessus du par</span></div>' +
       '<div class="barres" role="img" aria-label="Score par trou : ' + s.under + ' sous le par, ' + s.pars + ' pars, ' + (s.bog + s.dbl) + ' au-dessus" style="grid-template-columns:repeat(' + s.holes.length + ',minmax(0,1fr))">' +
       s.holes.map(function (x, k) {
@@ -212,6 +298,7 @@
       [['Birdie', s.under, '#214177'], ['Par', s.pars, '#6B7A99'], ['Bogey', s.bog, '#E08A2E'], ['Double+', s.dbl, '#C25E00']].map(function (x) {
         return '<div class="rep"><span style="color:var(--label);font-weight:600">' + x[0] + '</span><div class="fond"><div style="width:' + Math.round(100 * x[1] / maxD) + '%;background:' + x[2] + '"></div></div><span style="font-weight:700;text-align:right">' + x[1] + '</span></div>';
       }).join('') + '<div style="font-size:12px;color:var(--label);margin-top:2px"><b>Club au départ :</b> ' + s.clubSplit + (s.pen ? ' · <b>Pénalités :</b> ' + s.pen : '') + '</div></div>';
+    out += detailBlock([r]);
     out += '<button type="button" class="partage" data-act="share">Envoyer l\'image du bilan au coach<span>WhatsApp · Mail · SMS…</span></button>';
     out += fromHistory
       ? '<div class="row" style="justify-content:space-between"><button type="button" class="lien" data-act="back-hist">← Historique</button><button type="button" class="lien rouge" data-act="del-round">Supprimer</button></div>'
@@ -236,7 +323,6 @@
     return a;
   }
   function aggRows(a) {
-    var f1 = function (x) { return (Math.round(x * 10) / 10).toLocaleString('fr-FR'); };
     return [
       ['Parties', String(a.n)],
       ['Score moyen (sur 18 trous)', a.n ? (a.diff18 / a.n >= 0 ? '+' : '') + f1(a.diff18 / a.n) : '–'],
@@ -258,14 +344,20 @@
     if (players.length > 1) out += '<div class="row" style="flex-wrap:wrap;gap:6px">' + players.map(function (p) { return '<button type="button" class="pill' + (p === who ? ' on' : '') + '" data-act="hist-player" data-arg="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>';
     var years = Array.from(new Set(mine.map(function (r) { return new Date(r.date).getFullYear(); })));
     var year = ui.yearSel && years.indexOf(ui.yearSel) >= 0 ? ui.yearSel : years[0];
-    var ay = aggRows(aggregate(mine.filter(function (r) { return new Date(r.date).getFullYear() === year; }))), aa = aggRows(aggregate(mine));
+    var kinds = Array.from(new Set(mine.map(function (r) { return r.kind; }))), kind = kinds.length > 1 ? ui.kindSel : null;
+    var pool = kind ? mine.filter(function (r) { return r.kind === kind; }) : mine;
+    var ofYear = pool.filter(function (r) { return new Date(r.date).getFullYear() === year; });
+    var ay = aggRows(aggregate(ofYear)), aa = aggRows(aggregate(pool));
+    if (kinds.length > 1) out += '<div class="grid g3">' + [['', 'Toutes'], ['comp', 'Compétition'], ['friendly', 'Amicale']].map(function (k) { return chip(k[1], (kind || '') === k[0], 'hist-kind', k[0], 'sm'); }).join('') + '</div>';
     out += '<div class="carte"><div class="row" style="justify-content:space-between"><h3>Moyennes</h3>' +
       (years.length > 1 ? '<select data-change="year" style="width:auto;height:32px;font-size:14px;padding:0 30px 0 10px">' + years.map(function (y) { return '<option' + (y === year ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' : '') +
       '</div><div class="moy"><span></span><span class="h">' + year + '</span><span class="h">Toutes</span>' +
       ay.map(function (row, k) { return '<span>' + row[0] + '</span><span class="v">' + row[1] + '</span><span class="v">' + aa[k][1] + '</span>'; }).join('') + '</div></div>';
-    out += '<div class="col" style="gap:8px">' + mine.map(function (r) {
+    out += sgCard(pool);
+    out += detailBlock(pool);
+    out += '<div class="col" style="gap:8px">' + pool.map(function (r) {
       var s = stats(r);
-      return '<button type="button" class="partie" data-act="open-round" data-arg="' + r.id + '"><div style="flex:1;min-width:0"><div class="nm">' + esc(r.courseName) + '</div><div class="dt">' + dateFr(r.date) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale') + ' · ' + RANGES[r.range][0] + '</div></div><div class="sc">' + s.total + ' <span style="font-size:13px">(' + fmt(s.diff) + ')</span></div></button>';
+      return '<button type="button" class="partie" data-act="open-round" data-arg="' + r.id + '"><div style="flex:1;min-width:0"><div class="nm">' + esc(r.courseName) + '</div><div class="dt">' + dateFr(r.date) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale') + ' · ' + RANGES[r.range][0] + (r.mode === 'adv' ? ' · Avancée' : '') + '</div></div><div class="sc">' + s.total + ' <span style="font-size:13px">(' + fmt(s.diff) + ')</span></div></button>';
     }).join('') + '</div>';
     out += '<button type="button" class="btn sec" data-act="export-xlsx">Exporter mes stats vers Excel</button>';
     return out;
@@ -293,6 +385,7 @@
     home: function () { ui.screen = 'home'; ui.tab = 'new'; ui.viewId = null; render(); },
     range: function (a) { ui.setup.range = a; render(); },
     tee: function (a) { ui.setup.tee = a; render(); },
+    mode: function (a) { ui.setup.mode = a; render(); },
     kind: function (a) { ui.setup.kind = a; render(); },
     resume: function () { ui.screen = 'hole'; render(); },
     begin: function () {
@@ -305,9 +398,10 @@
         db.customCourses.push(c); s.course = c.id; s.newName = '';
       } else c = courseById(s.course);
       var locked = c.locked !== false;
-      db.current = { id: uid(), date: new Date().toISOString(), player: db.player, courseId: c.id, courseName: c.label, tee: s.tee, range: s.range, kind: s.kind, holes: blank(c.pars), i: RANGES[s.range][1] };
+      db.current = { id: uid(), date: new Date().toISOString(), player: db.player, courseId: c.id, courseName: c.label, tee: s.tee, range: s.range, kind: s.kind, mode: s.mode, holes: blank(c.pars), i: RANGES[s.range][1] };
+      if (s.mode === 'adv' && c.tees && c.tees[s.tee]) db.current.holes.forEach(function (h, k) { h.len = c.tees[s.tee][k]; });
       if (!locked) db.current.learning = true;
-      db.lastSetup = { course: c.id, range: s.range, tee: s.tee, kind: s.kind };
+      db.lastSetup = { course: c.id, range: s.range, tee: s.tee, kind: s.kind, mode: s.mode };
       save(); ui.screen = 'hole'; render();
     },
     set: function (a) {
@@ -317,8 +411,12 @@
       if (k === 'putts' && v === 0) p.dist = null;
       setHole(p);
     },
-    par: function (a) { var p = Number(a), h = db.current.holes[db.current.i]; setHole({ par: p, score: null, club: p > 3 ? (h.club || 'D') : null, tee: p > 3 ? h.tee : null }); },
+    par: function (a) { var p = Number(a), h = db.current.holes[db.current.i]; setHole({ par: p, score: null, club: p > 3 ? (h.club || 'D') : null, tee: p > 3 ? h.tee : null, lie: p > 3 ? h.lie : null }); },
     flag: function (a) { var p = {}; p[a] = !db.current.holes[db.current.i][a]; setHole(p); },
+    'score-plus': function (a) {
+      var h = db.current.holes[db.current.i], sg = suggest(h, true) || 0;
+      setHole({ score: h.score != null && h.score >= Number(a) ? h.score + 1 : Math.max(Number(a), sg) });
+    },
     score: function (a) { setHole({ score: Number(a) }); },
     prev: function () {
       var r = db.current;
@@ -328,10 +426,11 @@
     next: function () {
       var r = db.current, h = r.holes[r.i];
       if (h.score == null) {
-        var sg = suggest(h);
+        var sg = suggest(h, r.mode === 'adv');
         if (sg == null) { toast('Indique le score (ou green + putts)'); return; }
         h.score = sg;
       }
+      if (r.mode === 'adv' && h.lie == null && suggestLie(h)) h.lie = suggestLie(h);
       if (r.i < RANGES[r.range][2]) { r.i++; save(); render(); return; }
       finish();
     },
@@ -348,6 +447,8 @@
       db.rounds = db.rounds.filter(function (x) { return x.id !== ui.viewId; }); save(); actions['back-hist']();
     },
     'hist-player': function (a) { ui.histPlayer = a; render(); },
+    'hist-kind': function (a) { ui.kindSel = a || null; render(); },
+    'toggle-detail': function () { var y = window.scrollY; ui.showDetail = !ui.showDetail; render(); window.scrollTo(0, y); },
     'export-xlsx': function () { exportXlsx(); },
     backup: function () { backup(); },
     restore: function () { var f = document.getElementById('restore-file'); f.onchange = function () { restore(f.files[0]); }; f.click(); }
@@ -390,7 +491,7 @@
   function shareImage() {
     var r = currentViewed(); if (!r) return;
     toast('Préparation de l\'image…');
-    window.SG_bilanImage(r, stats(r)).then(function (blob) {
+    window.SG_bilanImage(r, stats(r), AN.sg([r])).then(function (blob) {
       var name = 'bilan-golf-' + r.date.slice(0, 10) + '.png';
       var file = new File([blob], name, { type: 'image/png' });
       var s = stats(r);
@@ -420,15 +521,16 @@
   function exportXlsx() {
     var rounds = db.rounds.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
     if (!rounds.length) { toast('Aucune partie à exporter'); return; }
-    var p1 = [['Date', 'Joueur', 'Parcours', 'Type', 'Départs', 'Trous', 'Score', 'Par', 'Écart au par', 'Fairways', 'Fairways joués', 'Fairways %', 'Ratés gauche', 'Ratés droite', 'GIR', 'GIR %', 'Putts', '1 putt', '3 putts', 'Scrambling', 'Scrambling occasions', 'Sand save', 'Sand save occasions', 'Pénalités', 'Birdies ou mieux', 'Pars', 'Bogeys', 'Doubles ou pire']];
-    var p2 = [['Date', 'Joueur', 'Parcours', 'Trou', 'Par', 'Score', 'Écart', 'Club départ', 'Départ', 'Green', 'Putts', 'Distance 1er putt', 'Bunker green', 'Pénalité']];
+    var p1 = [['Date', 'Joueur', 'Parcours', 'Type', 'Départs', 'Trous', 'Score', 'Par', 'Écart au par', 'Fairways', 'Fairways joués', 'Fairways %', 'Ratés gauche', 'Ratés droite', 'GIR', 'GIR %', 'Putts', '1 putt', '3 putts', 'Scrambling', 'Scrambling occasions', 'Sand save', 'Sand save occasions', 'Pénalités', 'Birdies ou mieux', 'Pars', 'Bogeys', 'Doubles ou pire', 'Formule', 'Coups gagnés départs (est.)', 'Coups gagnés approches (est.)', 'Coups gagnés petit jeu (est.)', 'Coups gagnés putting (est.)']];
+    var p2 = [['Date', 'Joueur', 'Parcours', 'Trou', 'Par', 'Score', 'Écart', 'Club départ', 'Départ', 'Green', 'Putts', 'Distance 1er putt', 'Bunker green', 'Pénalité', 'Longueur (m)', 'Distance approche', 'Position avant approche', 'Coups petit jeu (déduits)']];
+    var LIE = { fw: 'Fairway', rough: 'Rough', sand: 'Bunker', trees: 'Arbres' };
     rounds.forEach(function (r) {
       var s = stats(r), d = new Date(r.date);
-      p1.push([d, r.player, r.courseName, r.kind === 'comp' ? 'Compétition' : 'Amicale', r.tee, RANGES[r.range][0], s.total, s.par, s.diff, s.fw, s.fwN, s.fwN ? s.fw / s.fwN : '', s.fwL, s.fwR, s.gir, s.played ? s.gir / s.played : '', s.putts, s.one, s.three, s.scr, s.scrN, s.sand, s.sandN, s.pen, s.under, s.pars, s.bog, s.dbl]);
+      p1.push([d, r.player, r.courseName, r.kind === 'comp' ? 'Compétition' : 'Amicale', r.tee, RANGES[r.range][0], s.total, s.par, s.diff, s.fw, s.fwN, s.fwN ? s.fw / s.fwN : '', s.fwL, s.fwR, s.gir, s.played ? s.gir / s.played : '', s.putts, s.one, s.three, s.scr, s.scrN, s.sand, s.sandN, s.pen, s.under, s.pars, s.bog, s.dbl, r.mode === 'adv' ? 'Avancée' : 'Simple'].concat(r.mode === 'adv' ? AN.sg([r]).cats.map(function (c) { return c.value == null ? '' : Math.round(c.value * 100) / 100; }) : []));
       var rg = RANGES[r.range];
       r.holes.forEach(function (h, k) {
         if (k < rg[1] || k > rg[2] || h.score == null) return;
-        p2.push([d, r.player, r.courseName, k + 1, h.par, h.score, h.score - h.par, h.par > 3 ? (CLUBN[h.club] || '') : '', h.par > 3 ? (TEE[h.tee] || '') : '', GREEN[h.green] || '', h.putts == null ? '' : h.putts, h.dist ? h.dist + ' m' : '', h.bunker ? 'Oui' : '', h.pen ? 'Oui' : '']);
+        p2.push([d, r.player, r.courseName, k + 1, h.par, h.score, h.score - h.par, h.par > 3 ? (CLUBN[h.club] || '') : '', h.par > 3 ? (TEE[h.tee] || '') : '', GREEN[h.green] || '', h.putts == null ? '' : h.putts, h.dist ? h.dist + ' m' : '', h.bunker ? 'Oui' : '', h.pen ? 'Oui' : ''].concat(r.mode === 'adv' ? [h.len || '', h.appDist ? h.appDist + ' m' : '', LIE[h.lie] || '', AN.shortStrokes(h) || ''] : []));
       });
     });
     var blob = window.SG_xlsx([{ name: 'Parties', rows: p1, pctCols: [11, 15] }, { name: 'Trous', rows: p2 }]);
