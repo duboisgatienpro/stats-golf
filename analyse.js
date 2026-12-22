@@ -22,7 +22,7 @@
   /* La saisie se fait par tranches : on prend une distance typique (en mètres) pour chacune. */
   var PUTT_M = { '<1': 0.6, '1-2': 1.5, '2-4': 3, '4-8': 6, '8-15': 11, '15+': 19 };
   var APP_M = { '<50': 35, '50-100': 75, '100-150': 125, '150+': 175 };
-  var SHORT = { chip: ['rough', 10], pitch: ['rough', 25], bunker: ['sand', 12] };
+  var SHORT = { other: ['rough', 15], bunker: ['sand', 12] };
 
   /* Écart moyen entre un joueur du PGA Tour et un joueur scratch, par coup ou par trou.
      Total d'environ 5,4 coups par partie ; la répartition est une estimation (long jeu 3,7 sur 14 départs
@@ -36,14 +36,25 @@
   }
   function expLong(lie, m) { return interp(LONG[lie], m * M_TO_YD); }
   function expPutt(bucket) { return interp(PUTT, PUTT_M[bucket] * M_TO_FT); }
-  function expShort(type) { var s = SHORT[type] || SHORT.chip; return expLong(s[0], s[1]); }
+  function expShort(bunker) { var s = bunker ? SHORT.bunker : SHORT.other; return expLong(s[0], s[1]); }
 
   function appBucket(h) {
     if (h.par === 3 && h.len) return h.len < 50 ? '<50' : h.len < 100 ? '50-100' : h.len < 150 ? '100-150' : '150+';
     return h.appDist || null;
   }
-  function pens(h) { var p = h.pens || {}; return { tee: p.tee || 0, app: p.app || 0, short: p.short || 0 }; }
-  function shortStrokes(h) { return h.green && h.green !== 'hit' ? (h.shortN || 1) : 0; }
+  /* Rien à saisir pour ces deux points, ils sont déduits :
+     - pénalité : au départ si le fairway est manqué, sinon à l'approche ;
+     - petit jeu : green manqué = 1 coup, plus les coups en trop du score (sauf avec une pénalité,
+       où le coup en trop est celui qu'on a rejoué). */
+  function pens(h) {
+    var tee = h.pen && h.par > 3 && h.tee && h.tee !== 'fw';
+    return { tee: tee ? 1 : 0, app: h.pen && !tee ? 1 : 0 };
+  }
+  function shortStrokes(h) {
+    if (!h.green || h.green === 'hit') return 0;
+    if (h.pen || h.score == null || h.putts == null) return 1;
+    return Math.max(1, h.score - h.putts - (h.par - 2));
+  }
 
   /* Coups gagnés / perdus d'un trou, par secteur (null = données insuffisantes). */
   function sgHole(h, vsTour) {
@@ -54,8 +65,8 @@
     var onGreen = h.putts > 0 ? expPutt(h.dist) : 0;
     if (h.putts > 0) out.putt = onGreen - h.putts + adj.putt;
     var p = pens(h), n = shortStrokes(h), after = onGreen;
-    if (n) { after = expShort(h.short); out.short = after - n - p.short - onGreen + adj.short * n; }
-    var before = h.score - h.putts - n - 1 - p.app - (n ? p.short : 0);
+    if (n) { after = expShort(h.bunker); out.short = after - n - onGreen + adj.short * n; }
+    var before = h.score - h.putts - n - 1 - p.app;
     if (h.par === 3) {
       var m = h.len || APP_M[h.appDist];
       if (m && before >= 0) out.app = expLong('tee', m) - before - 1 - p.app - after + adj.app;
@@ -96,11 +107,11 @@
 
   /* Stats croisées, sur toutes les parties (simples et avancées). */
   function detail(rounds) {
-    var d = { par: { 3: [0, 0], 4: [0, 0], 5: [0, 0] }, putt: {}, girFw: [0, 0], girMiss: [0, 0], bogey: [0, 0], nine: { front: [0, 0], back: [0, 0] }, app: {}, lie: {}, short: {}, pens: { tee: 0, app: 0, short: 0 } };
+    var d = { par: { 3: [0, 0], 4: [0, 0], 5: [0, 0] }, putt: {}, girFw: [0, 0], girMiss: [0, 0], bogey: [0, 0], nine: { front: [0, 0], back: [0, 0] }, app: {}, lie: {}, short: {} };
     Object.keys(PUTT_M).forEach(function (k) { d.putt[k] = { n: 0, one: 0, three: 0 }; });
     Object.keys(APP_M).forEach(function (k) { d.app[k] = [0, 0]; });
     ['fw', 'rough', 'sand', 'trees'].forEach(function (k) { d.lie[k] = [0, 0]; });
-    ['chip', 'pitch', 'bunker'].forEach(function (k) { d.short[k] = [0, 0, 0]; });
+    ['other', 'bunker'].forEach(function (k) { d.short[k] = [0, 0, 0]; });
     rounds.forEach(function (r) {
       var adv = r.mode === 'adv', off = RANGES[r.range][0], prev = null;
       holesOf(r).forEach(function (h, k) {
@@ -116,16 +127,15 @@
         var hit = h.green === 'hit', b = appBucket(h);
         if (h.green && b) { d.app[b][1]++; if (hit) d.app[b][0]++; }
         if (h.green && h.par > 3 && h.lie) { d.lie[h.lie][1]++; if (hit) d.lie[h.lie][0]++; }
-        if (h.green && !hit && h.short) {
-          var s = d.short[h.short]; s[1]++;
-          if ((h.shortN || 1) === 1 && h.putts != null && h.putts <= 1) s[0]++;
+        if (h.green && !hit && h.putts != null) {
+          var s = d.short[h.bunker ? 'bunker' : 'other']; s[1]++;
+          if (shortStrokes(h) === 1 && h.putts <= 1) s[0]++;
           if (h.putts === 0 || h.dist === '<1' || h.dist === '1-2') s[2]++;
         }
-        var q = pens(h); d.pens.tee += q.tee; d.pens.app += q.app; d.pens.short += q.short;
       });
     });
     return d;
   }
 
-  root.SG_analyse = { sg: sg, sgHole: sgHole, detail: detail, isGir: isGir, shortStrokes: shortStrokes, pens: pens, expLong: expLong };
+  root.SG_analyse = { sg: sg, sgHole: sgHole, detail: detail, isGir: isGir, shortStrokes: shortStrokes, expLong: expLong };
 })(typeof window !== 'undefined' ? window : globalThis);

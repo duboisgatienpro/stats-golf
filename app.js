@@ -42,7 +42,7 @@
   function blank(pars) { return pars.map(function (p) { return { par: p, club: p > 3 ? 'D' : null, tee: null, green: null, putts: null, dist: null, score: null, bunker: false, pen: false }; }); }
   function suggest(h, adv) {
     if (h.putts == null || h.green == null) return null;
-    if (adv) { var p = AN.pens(h); return h.par - 2 + AN.shortStrokes(h) + h.putts + p.tee + p.app + p.short; }
+    if (adv) return h.par - 2 + (h.green === 'hit' ? 0 : 1) + h.putts + (h.pen ? 1 : 0);
     return h.green === 'hit' ? h.par - 2 + h.putts : h.par - 1 + h.putts;
   }
   /* Position proposée avant l'approche, d'après le départ (par 4 seulement). */
@@ -80,7 +80,7 @@
       three: played.filter(function (x) { return x.putts >= 3; }).length,
       scr: missed.filter(function (x) { return x.score <= x.par; }).length, scrN: missed.length,
       sand: sand.filter(function (x) { return x.score <= x.par; }).length, sandN: sand.length,
-      pen: played.reduce(function (a, x) { if (!x.pen) return a; var p = AN.pens(x); return a + (p.tee + p.app + p.short || 1); }, 0),
+      pen: played.filter(function (x) { return x.pen; }).length,
       under: played.filter(function (x) { return x.score < x.par; }).length,
       pars: played.filter(function (x) { return x.score === x.par; }).length,
       bog: played.filter(function (x) { return x.score === x.par + 1; }).length,
@@ -149,7 +149,7 @@
       return '<button type="button" class="chip tee' + (s.tee === t[0] ? ' on' : '') + '" aria-pressed="' + (s.tee === t[0]) + '" data-act="tee" data-arg="' + t[0] + '"><b><i class="dot" style="background:' + t[1] + '"></i>' + t[0] + '</b>' + (len ? '<span class="m">' + len + '</span>' : '') + '</button>';
     }).join('') + '</div></div>';
     out += '<div class="col"><div class="lbl">Type de partie</div><div class="grid g2">' + chip('Compétition', s.kind === 'comp', 'kind', 'comp') + chip('Amicale', s.kind === 'friendly', 'kind', 'friendly') + '</div></div>';
-    out += '<div class="col"><div class="lbl">Formule de saisie</div><div class="grid g2">' + [['simple', 'Partie simple', 'La saisie express'], ['adv', 'Partie stats avancées', '1 à 3 touches de plus par trou']].map(function (o) {
+    out += '<div class="col"><div class="lbl">Formule de saisie</div><div class="grid g2">' + [['simple', 'Partie simple', 'La saisie express'], ['adv', 'Partie stats avancées', '1 ou 2 touches de plus par trou']].map(function (o) {
       return '<button type="button" class="chip tee' + (s.mode === o[0] ? ' on' : '') + '" aria-pressed="' + (s.mode === o[0]) + '" data-act="mode" data-arg="' + o[0] + '"><b>' + o[1] + '</b><span class="m">' + o[2] + '</span></button>';
     }).join('') + '</div></div>';
     out += '<button type="button" class="btn" data-act="begin">Commencer la partie</button>';
@@ -211,13 +211,9 @@
     if (h.par > 3 || !h.len) out += line('Approche', rep(4), opts('appDist', [['<50', '<50 m'], ['50-100', '50–100'], ['100-150', '100–150'], ['150+', '150+']]));
     if (h.par > 3) out += line('Depuis', rep(4), opts('lie', [['fw', 'Fairway'], ['rough', 'Rough'], ['sand', 'Bunker'], ['trees', 'Arbres']], suggestLie(h)));
     out += line('Green', rep(5), opts('green', [['hit', 'Touché'], ['short', 'Court'], ['long', 'Long'], ['l', 'Gauche'], ['r', 'Droite']])) + '</div>';
-    var miss = h.green && h.green !== 'hit', n = h.shortN || 1;
-    out += '<div class="bloc">' + line('Petit jeu', '1fr 1fr 1.15fr .62fr .62fr .62fr', opts('short', [['chip', 'Chip'], ['pitch', 'Pitch'], ['bunker', 'Bunker']]) +
-      [1, 2, 3].map(function (v) { return chip(v === 3 ? '3+' : v === 1 ? '1 cp' : String(v), miss && n === v, 'set', 'shortN:' + v, 'nb'); }).join(''), !miss) + '</div>';
     out += '<div class="bloc">' + line('Putts', rep(5), opts('putts', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4+']])) +
       line('1er putt', rep(6), opts('dist', [['<1', '<1 m'], ['1-2', '1–2'], ['2-4', '2–4'], ['4-8', '4–8'], ['8-15', '8–15'], ['15+', '15+']]), h.putts === 0) + '</div>';
-    var p = AN.pens(h);
-    out += '<div class="bloc">' + line('Pénalité', rep(h.par > 3 ? 3 : 2), (h.par > 3 ? [['tee', 'départ']] : []).concat([['app', h.par > 3 ? 'approche' : 'départ'], ['short', 'petit jeu']]).map(function (o) { return chip('+' + (p[o[0]] || 1) + ' ' + o[1], p[o[0]] > 0, 'pen', o[0]); }).join('')) +
+    out += '<div class="bloc">' + line('Si besoin', rep(2), [['bunker', 'Bunker green'], ['pen', 'Pénalité']].map(function (o) { return chip(o[1], !!h[o[0]], 'flag', o[0]); }).join('')) +
       line('Score', rep(6), [-2, -1, 0, 1, 2, 3].map(function (d) {
         var v = h.par + d, on = h.score === v || (d === 3 && h.score > v) ? true : (h.score == null && (sug === v || (d === 3 && sug > v)) ? 'sug' : false);
         var shown = d === 3 ? Math.max(v, h.score == null ? (sug || 0) : h.score) : v;
@@ -254,10 +250,8 @@
       var A = [['<50', 'Moins de 50 m'], ['50-100', '50–100 m'], ['100-150', '100–150 m'], ['150+', '150 m et plus']].filter(function (k) { return d.app[k[0]][1]; });
       var L = [['fw', 'Fairway'], ['rough', 'Rough'], ['sand', 'Bunker'], ['trees', 'Arbres']].filter(function (k) { return d.lie[k[0]][1]; });
       if (A.length) out += table('Greens touchés à l\'approche', ['Distance', 'Touchés'], A.map(function (k) { return [k[1], frac(d.app[k[0]])]; }).concat(L.map(function (k) { return ['Depuis : ' + k[1].toLowerCase(), frac(d.lie[k[0]])]; })));
-      var S = [['chip', 'Chip'], ['pitch', 'Pitch'], ['bunker', 'Bunker']].filter(function (k) { return d.short[k[0]][1]; });
+      var S = [['other', 'Chips et pitchs'], ['bunker', 'Bunker']].filter(function (k) { return d.short[k[0]][1]; });
       if (S.length) out += table('Petit jeu', ['Coup', 'À moins de 2 m', 'Up &amp; down'], S.map(function (k) { var s = d.short[k[0]]; return [k[1], s[2] + '/' + s[1], s[0] + '/' + s[1]]; }));
-      var q = d.pens;
-      if (q.tee + q.app + q.short) out += table('Pénalités', ['Coup en cause', 'Nombre'], [['Départ', q.tee], ['Approche', q.app], ['Petit jeu', q.short]].filter(function (x) { return x[1]; }));
     }
     var P = [['<1', 'Moins de 1 m'], ['1-2', '1–2 m'], ['2-4', '2–4 m'], ['4-8', '4–8 m'], ['8-15', '8–15 m'], ['15+', '15 m et plus']].filter(function (k) { return d.putt[k[0]].n; });
     if (P.length) out += table('Putting selon le 1er putt', ['Distance', 'Rentrés', '3 putts'], P.map(function (k) { var p = d.putt[k[0]]; return [k[1], frac([p.one, p.n]), String(p.three)]; }));
@@ -412,21 +406,13 @@
     },
     set: function (a) {
       var k = a.split(':')[0], v = a.slice(k.length + 1);
-      if (k === 'putts' || k === 'shortN') v = Number(v);
-      var h = db.current.holes[db.current.i], p = {}; p[k] = h[k] === v ? null : v;
-      if (db.current.mode === 'adv') {
-        if (k === 'green' && p.green === 'hit') { p.short = null; p.shortN = null; p.bunker = false; }
-        if (k === 'short') p.bunker = p.short === 'bunker';
-      }
+      if (k === 'putts') v = Number(v);
+      var p = {}; p[k] = db.current.holes[db.current.i][k] === v ? null : v;
       if (k === 'putts' && v === 0) p.dist = null;
       setHole(p);
     },
     par: function (a) { var p = Number(a), h = db.current.holes[db.current.i]; setHole({ par: p, score: null, club: p > 3 ? (h.club || 'D') : null, tee: p > 3 ? h.tee : null, lie: p > 3 ? h.lie : null }); },
     flag: function (a) { var p = {}; p[a] = !db.current.holes[db.current.i][a]; setHole(p); },
-    pen: function (a) {
-      var q = AN.pens(db.current.holes[db.current.i]); q[a] = (q[a] + 1) % 3;
-      setHole({ pens: q, pen: q.tee + q.app + q.short > 0 });
-    },
     'score-plus': function (a) {
       var h = db.current.holes[db.current.i], sg = suggest(h, true) || 0;
       setHole({ score: h.score != null && h.score >= Number(a) ? h.score + 1 : Math.max(Number(a), sg) });
@@ -536,15 +522,15 @@
     var rounds = db.rounds.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
     if (!rounds.length) { toast('Aucune partie à exporter'); return; }
     var p1 = [['Date', 'Joueur', 'Parcours', 'Type', 'Départs', 'Trous', 'Score', 'Par', 'Écart au par', 'Fairways', 'Fairways joués', 'Fairways %', 'Ratés gauche', 'Ratés droite', 'GIR', 'GIR %', 'Putts', '1 putt', '3 putts', 'Scrambling', 'Scrambling occasions', 'Sand save', 'Sand save occasions', 'Pénalités', 'Birdies ou mieux', 'Pars', 'Bogeys', 'Doubles ou pire', 'Formule', 'Coups gagnés départs (est.)', 'Coups gagnés approches (est.)', 'Coups gagnés petit jeu (est.)', 'Coups gagnés putting (est.)']];
-    var p2 = [['Date', 'Joueur', 'Parcours', 'Trou', 'Par', 'Score', 'Écart', 'Club départ', 'Départ', 'Green', 'Putts', 'Distance 1er putt', 'Bunker green', 'Pénalité', 'Longueur (m)', 'Distance approche', 'Position avant approche', 'Petit jeu', 'Coups petit jeu', 'Pénalités départ', 'Pénalités approche', 'Pénalités petit jeu']];
-    var LIE = { fw: 'Fairway', rough: 'Rough', sand: 'Bunker', trees: 'Arbres' }, SHORT = { chip: 'Chip', pitch: 'Pitch', bunker: 'Bunker' };
+    var p2 = [['Date', 'Joueur', 'Parcours', 'Trou', 'Par', 'Score', 'Écart', 'Club départ', 'Départ', 'Green', 'Putts', 'Distance 1er putt', 'Bunker green', 'Pénalité', 'Longueur (m)', 'Distance approche', 'Position avant approche', 'Coups petit jeu (déduits)']];
+    var LIE = { fw: 'Fairway', rough: 'Rough', sand: 'Bunker', trees: 'Arbres' };
     rounds.forEach(function (r) {
       var s = stats(r), d = new Date(r.date);
       p1.push([d, r.player, r.courseName, r.kind === 'comp' ? 'Compétition' : 'Amicale', r.tee, RANGES[r.range][0], s.total, s.par, s.diff, s.fw, s.fwN, s.fwN ? s.fw / s.fwN : '', s.fwL, s.fwR, s.gir, s.played ? s.gir / s.played : '', s.putts, s.one, s.three, s.scr, s.scrN, s.sand, s.sandN, s.pen, s.under, s.pars, s.bog, s.dbl, r.mode === 'adv' ? 'Avancée' : 'Simple'].concat(r.mode === 'adv' ? AN.sg([r]).cats.map(function (c) { return c.value == null ? '' : Math.round(c.value * 100) / 100; }) : []));
       var rg = RANGES[r.range];
       r.holes.forEach(function (h, k) {
         if (k < rg[1] || k > rg[2] || h.score == null) return;
-        p2.push([d, r.player, r.courseName, k + 1, h.par, h.score, h.score - h.par, h.par > 3 ? (CLUBN[h.club] || '') : '', h.par > 3 ? (TEE[h.tee] || '') : '', GREEN[h.green] || '', h.putts == null ? '' : h.putts, h.dist ? h.dist + ' m' : '', h.bunker ? 'Oui' : '', h.pen ? 'Oui' : ''].concat(r.mode === 'adv' ? [h.len || '', h.appDist ? h.appDist + ' m' : '', LIE[h.lie] || '', SHORT[h.short] || '', AN.shortStrokes(h) || '', AN.pens(h).tee || '', AN.pens(h).app || '', AN.pens(h).short || ''] : []));
+        p2.push([d, r.player, r.courseName, k + 1, h.par, h.score, h.score - h.par, h.par > 3 ? (CLUBN[h.club] || '') : '', h.par > 3 ? (TEE[h.tee] || '') : '', GREEN[h.green] || '', h.putts == null ? '' : h.putts, h.dist ? h.dist + ' m' : '', h.bunker ? 'Oui' : '', h.pen ? 'Oui' : ''].concat(r.mode === 'adv' ? [h.len || '', h.appDist ? h.appDist + ' m' : '', LIE[h.lie] || '', AN.shortStrokes(h) || ''] : []));
       });
     });
     var blob = window.SG_xlsx([{ name: 'Parties', rows: p1, pctCols: [11, 15] }, { name: 'Trous', rows: p2 }]);

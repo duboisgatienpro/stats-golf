@@ -91,13 +91,12 @@ select{border-color:var(--vert);font-weight:700;-webkit-appearance:none;appearan
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--texte);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;max-width:90vw;z-index:9}
 .many{gap:4px}.many .tee b{font-size:11.5px;gap:3px}.many .tee .dot{width:9px;height:9px}.many .tee span.m{font-size:10.5px}
 /* saisie avancée : hauteur des touches adaptée à l'écran pour éviter le défilement */
-.bloc{display:flex;flex-direction:column;gap:5px;--h:clamp(32px,calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 252px) / 10),44px)}
+.bloc{display:flex;flex-direction:column;gap:5px;--h:clamp(32px,calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 236px) / 9),44px)}
 .la{display:flex;align-items:center;gap:6px}
 .la .lbl{width:62px;flex:none;font-size:10.5px;letter-spacing:.02em}
 .la .grid{flex:1;gap:4px}
 .la .chip{height:var(--h);font-size:13px;border-radius:9px;min-width:0;white-space:nowrap}
 .la .chip.score{height:calc(var(--h) + 6px);gap:0}.la .score b{font-size:16px;line-height:1.1}.la .score span{font-size:9.5px}
-.la .chip.nb{font-size:12px}
 .la.off{opacity:.35;pointer-events:none}
 /* analyse */
 .est{font-size:11px;font-weight:600;color:var(--label);border:1px solid var(--bord);border-radius:999px;padding:2px 8px}
