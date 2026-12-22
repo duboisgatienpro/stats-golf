@@ -13,9 +13,9 @@
   function pct(a, b) { return b ? Math.round(100 * a / b) + ' %' : '–'; }
   function loadImg(src) { return new Promise(function (res) { var i = new Image(); i.onload = function () { res(i); }; i.onerror = function () { res(null); }; i.src = src; }); }
 
-  window.SG_bilanImage = function (r, s) {
+  window.SG_bilanImage = function (r, s, sg) {
     return loadImg('logo-brigode.jpg').then(function (logo) {
-      var W = 1080, H = 1350, M = 48;
+      var W = 1080, H = sg ? 1560 : 1350, M = 48;
       var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       var ctx = cv.getContext('2d');
       ctx.fillStyle = C.fond; ctx.fillRect(0, 0, W, H);
@@ -96,6 +96,18 @@
         ctx.font = '800 40px ' + SANS; var ww = ctx.measureText(String(q[1])).width;
         txt(ctx, q[0], xx + 30 + ww + 10, y + 60, 24, 600, C.label);
       });
+
+      // Coups gagnés / perdus (partie avancée)
+      if (sg) {
+        y = 1324; card(ctx, M, y, W - 2 * M, 188);
+        txt(ctx, 'Coups gagnés / perdus', M + 28, y + 48, 32, 700, C.marine);
+        txt(ctx, 'estimation, par rapport à un joueur scratch', W - M - 28, y + 48, 22, 500, C.label, 'right');
+        sg.cats.forEach(function (c, k) {
+          var xx = M + 28 + k * rw, worst = sg.worst && sg.worst.key === c.key, v = c.value == null ? null : Math.round(c.value * 10) / 10;
+          txt(ctx, v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ','), xx, y + 112, 48, 800, v < 0 ? C.orange : C.marine);
+          txt(ctx, c.label + (worst ? ' · priorité' : ''), xx, y + 152, 23, worst ? 800 : 600, worst ? C.orange : C.label);
+        });
+      }
 
       return new Promise(function (res, rej) { cv.toBlob(function (b) { b ? res(b) : rej(new Error('toBlob')); }, 'image/png'); });
     });

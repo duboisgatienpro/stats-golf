@@ -5,3 +5,5 @@ App web mobile pour saisir rapidement ses stats de golf, envoyer l'image du bila
 - Fonctionne hors ligne une fois ouverte (installable : Safari → Partager → « Sur l'écran d'accueil »).
 - Les parties restent sur le téléphone de chaque joueur (aucun serveur, aucun compte).
 - Parcours pré-chargés dans `courses.js`.
+- Deux formules au départ d'une partie : simple, ou stats avancées (approche, petit jeu, pénalités).
+- Coups gagnés / perdus : estimation par tranches de distance ; tables et hypothèses dans `analyse.js`.
