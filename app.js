@@ -57,10 +57,14 @@
   }
   function chip(label, on, act, arg, cls, style) { return '<button type="button" class="chip ' + (cls || '') + (on === true ? ' on' : on === 'sug' ? ' sug' : '') + '"' + (style ? ' style="' + style + '"' : '') + ' aria-pressed="' + (on === true) + '" data-act="' + act + '" data-arg="' + esc(arg) + '">' + label + '</button>'; }
 
+  function nTrous(n) { return n + (n > 1 ? ' trous' : ' trou'); }
+
   /* ---------- statistiques d'une partie ---------- */
   function stats(r) {
     var rg = RANGES[r.range];
-    var holes = r.holes.slice(rg[1], rg[2] + 1);
+    var size = rg[2] - rg[1] + 1, last = size;
+    while (last && r.holes[rg[1] + last - 1].score == null) last--;
+    var holes = r.holes.slice(rg[1], rg[1] + last); /* sans les trous non joués d'une partie arrêtée */
     var played = holes.filter(function (x) { return x.score != null; });
     var fwHoles = played.filter(function (x) { return x.par > 3 && x.tee; });
     var cnt = function (arr, k, v) { return arr.filter(function (x) { return x[k] === v; }).length; };
@@ -69,6 +73,7 @@
     var sand = played.filter(function (x) { return x.bunker; });
     var s = {
       holes: holes, played: played.length,
+      label: played.length === size ? rg[0] : nTrous(played.length),
       total: played.reduce(function (a, x) { return a + x.score; }, 0),
       par: played.reduce(function (a, x) { return a + x.par; }, 0),
       fw: cnt(fwHoles, 'tee', 'fw'), fwN: fwHoles.length, fwL: cnt(fwHoles, 'tee', 'l'), fwR: cnt(fwHoles, 'tee', 'r'),
@@ -172,7 +177,7 @@
       '<div class="col" style="align-items:flex-end;gap:2px"><div class="lbl s" style="font-size:10px">Par</div>' +
       (learning ? '<div class="row" style="gap:4px">' + [3, 4, 5].map(function (p) { return '<button type="button" class="chip' + (h.par === p ? ' on' : '') + '" style="width:34px;height:36px;border-radius:9px" data-act="par" data-arg="' + p + '">' + p + '</button>'; }).join('') + '</div>'
         : '<div class="par">' + h.par + '</div>') + '</div></div>';
-    if (adv) return out + holeAdv(h, sug) + '<button type="button" class="btn" data-act="next">' + (i === rg[2] ? 'Terminer la partie' : 'Trou suivant') + '</button>';
+    if (adv) return out + holeAdv(h, sug) + holeNav(r);
     if (h.par > 3) {
       out += '<div class="col" style="gap:5px"><div class="row" style="gap:6px"><div class="lbl s" style="width:50px;flex:none">Départ</div><div class="grid g4" style="flex:1;gap:4px">' +
         CLUBS.map(function (o) { return chip(o[1], h.club === o[0], 'set', 'club:' + o[0], 'sm'); }).join('') + '</div></div>' +
@@ -193,8 +198,16 @@
         return '<button type="button" class="chip score' + (on === true ? ' on' : on === 'sug' ? ' sug' : '') + '" aria-pressed="' + (on === true) + '" data-act="score" data-arg="' + v + '"><b>' + v + '</b><span>' + NAMES[String(d)] + '</span></button>';
       }).join('') + '</div>' +
       '<div class="row" style="justify-content:center;gap:16px"><button type="button" class="lien" style="height:28px;font-size:13px" data-act="score" data-arg="' + (h.par + 4) + '">' + (h.score > h.par + 3 ? '<b>' + h.score + '</b> · ' : '') + 'Plus (' + (h.par + 4) + '+)</button></div></div>';
-    out += '<button type="button" class="btn" data-act="next">' + (i === rg[2] ? 'Terminer la partie' : 'Trou suivant') + '</button>';
-    return out;
+    return out + holeNav(r);
+  }
+
+  /* Bas de l'écran de saisie : arrêt possible à tout moment, mis en avant après 9 trous sur 18. */
+  function holeNav(r) {
+    var rg = RANGES[r.range], n = scored(r).length;
+    var next = '<button type="button" class="btn" data-act="next">' + (r.i === rg[2] ? 'Terminer la partie' : 'Trou suivant') + '</button>';
+    if (!n || r.i === rg[2]) return next;
+    var full = n === rg[2] - rg[1] + 1;
+    return '<div class="row suite' + (n === 9 && !full ? ' mi' : '') + '"><button type="button" class="btn sec" data-act="stop">' + (full ? 'Terminer' : 'Arrêter') + '<span>' + (full ? '' : 'après ') + nTrous(n) + '</span></button>' + next + '</div>';
   }
 
   /* Saisie avancée : une ligne par information, tout tient sur un écran d'iPhone. */
@@ -271,7 +284,7 @@
 
   function bilanHtml(r, fromHistory) {
     var s = stats(r), rg = RANGES[r.range];
-    var meta = esc(r.courseName) + ' · ' + esc(r.tee) + (r.range === 'all' ? '' : ' · ' + rg[0]) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale');
+    var meta = esc(r.courseName) + ' · ' + esc(r.tee) + (s.label === RANGES.all[0] ? '' : ' · ' + s.label) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale');
     var out = '<div class="col" style="gap:0"><div class="row" style="justify-content:space-between"><div style="font-size:13px;font-weight:600;color:var(--label)">' + meta + '</div>' +
       '<div style="font-size:12px;font-weight:600;color:var(--label);background:#fff;border:1px solid var(--carte);border-radius:999px;padding:4px 10px;white-space:nowrap">' + esc(r.player) + '</div></div>' +
       '<div class="row" style="justify-content:space-between;align-items:baseline"><div class="total">' + s.total + ' (' + fmt(s.diff) + ')</div><div style="font-size:12px;color:var(--label)">' + dateFr(r.date) + '</div></div></div>';
@@ -302,7 +315,7 @@
     out += '<button type="button" class="partage" data-act="share">Envoyer l\'image du bilan au coach<span>WhatsApp · Mail · SMS…</span></button>';
     out += fromHistory
       ? '<div class="row" style="justify-content:space-between"><button type="button" class="lien" data-act="back-hist">← Historique</button><button type="button" class="lien rouge" data-act="del-round">Supprimer</button></div>'
-      : '<div class="row" style="justify-content:space-between"><button type="button" class="lien" data-act="edit-last">Corriger un trou</button><button type="button" class="lien" data-act="home">Terminé</button></div>';
+      : '<div class="row" style="justify-content:space-between"><button type="button" class="lien" data-act="edit-last">' + (r.stop ? 'Reprendre ou corriger' : 'Corriger un trou') + '</button><button type="button" class="lien" data-act="home">Terminé</button></div>';
     return out;
   }
 
@@ -313,10 +326,10 @@
   }
 
   function aggregate(rounds) {
-    var a = { n: rounds.length, diff18: 0, fw: 0, fwN: 0, gir: 0, played: 0, putts: 0, puttsN: 0, scr: 0, scrN: 0, sand: 0, sandN: 0, three: 0, best: null };
+    var a = { n: rounds.length, diff: 0, fw: 0, fwN: 0, gir: 0, played: 0, putts: 0, puttsN: 0, scr: 0, scrN: 0, sand: 0, sandN: 0, three: 0, best: null };
     rounds.forEach(function (r) {
       var s = stats(r); if (!s.played) return;
-      a.diff18 += s.diff * 18 / s.played; a.fw += s.fw; a.fwN += s.fwN; a.gir += s.gir; a.played += s.played;
+      a.diff += s.diff; a.fw += s.fw; a.fwN += s.fwN; a.gir += s.gir; a.played += s.played;
       a.putts += s.putts; a.puttsN += s.puttsN; a.scr += s.scr; a.scrN += s.scrN; a.sand += s.sand; a.sandN += s.sandN; a.three += s.three;
       if (s.played >= 18 && (a.best == null || s.total < a.best.total)) a.best = { total: s.total, diff: s.diff };
     });
@@ -325,7 +338,7 @@
   function aggRows(a) {
     return [
       ['Parties', String(a.n)],
-      ['Score moyen (sur 18 trous)', a.n ? (a.diff18 / a.n >= 0 ? '+' : '') + f1(a.diff18 / a.n) : '–'],
+      ['Score moyen (sur 18 trous)', a.played ? (a.diff >= 0 ? '+' : '') + f1(a.diff / a.played * 18) : '–'],
       ['Fairways', pct(a.fw, a.fwN)],
       ['Greens en régulation', pct(a.gir, a.played)],
       ['Putts par 18 trous', a.puttsN ? f1(a.putts / a.puttsN * 18) : '–'],
@@ -357,7 +370,7 @@
     out += detailBlock(pool);
     out += '<div class="col" style="gap:8px">' + pool.map(function (r) {
       var s = stats(r);
-      return '<button type="button" class="partie" data-act="open-round" data-arg="' + r.id + '"><div style="flex:1;min-width:0"><div class="nm">' + esc(r.courseName) + '</div><div class="dt">' + dateFr(r.date) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale') + ' · ' + RANGES[r.range][0] + (r.mode === 'adv' ? ' · Avancée' : '') + '</div></div><div class="sc">' + s.total + ' <span style="font-size:13px">(' + fmt(s.diff) + ')</span></div></button>';
+      return '<button type="button" class="partie" data-act="open-round" data-arg="' + r.id + '"><div style="flex:1;min-width:0"><div class="nm">' + esc(r.courseName) + '</div><div class="dt">' + dateFr(r.date) + ' · ' + (r.kind === 'comp' ? 'Compétition' : 'Amicale') + ' · ' + s.label + (r.mode === 'adv' ? ' · Avancée' : '') + '</div></div><div class="sc">' + s.total + ' <span style="font-size:13px">(' + fmt(s.diff) + ')</span></div></button>';
     }).join('') + '</div>';
     out += '<button type="button" class="btn sec" data-act="export-xlsx">Exporter mes stats vers Excel</button>';
     return out;
@@ -389,11 +402,16 @@
     kind: function (a) { ui.setup.kind = a; render(); },
     resume: function () { ui.screen = 'hole'; render(); },
     begin: function () {
-      if (db.current && !confirm('Une partie est en cours. L\'abandonner et en commencer une nouvelle ?')) return;
-      var s = ui.setup, c;
+      var s = ui.setup, c, name = s.newName.trim();
+      if (s.course === 'new' && !name) { toast('Donne un nom au parcours'); document.getElementById('cname').focus(); return; }
+      if (db.current) {
+        var n = scored(db.current).length;
+        if (n) {
+          if (!confirm('Une partie est en cours (' + nTrous(n) + '). L\'enregistrer dans l\'historique et commencer la nouvelle ?')) return;
+          if (!closeRound()) return;
+        } else if (!confirm('Une partie est en cours, sans score enregistré. La remplacer par la nouvelle ?')) return;
+      }
       if (s.course === 'new') {
-        var name = s.newName.trim();
-        if (!name) { toast('Donne un nom au parcours'); document.getElementById('cname').focus(); return; }
         c = { id: 'perso-' + uid(), label: name, pars: Array(18).fill(4), hcp: null, tees: null, locked: false };
         db.customCourses.push(c); s.course = c.id; s.newName = '';
       } else c = courseById(s.course);
@@ -434,10 +452,21 @@
       if (r.i < RANGES[r.range][2]) { r.i++; save(); render(); return; }
       finish();
     },
+    stop: function () {
+      var r = db.current, rg = RANGES[r.range], n = scored(r).length, h = r.holes[r.i];
+      if (n < rg[2] - rg[1] + 1) {
+        var started = h.score == null && suggest(h, r.mode === 'adv') == null && (h.tee || h.green || h.putts != null || h.dist || h.appDist || h.lie || h.bunker || h.pen);
+        if (!confirm('Arrêter la partie après ' + nTrous(n) + ' ? Tes stats sont enregistrées.' + (started ? ' Le trou ' + (r.i + 1) + ', incomplet, ne comptera pas.' : ''))) return;
+      }
+      finish();
+    },
     'edit-last': function () {
       var r = db.rounds.filter(function (x) { return x.id === ui.viewId; })[0]; if (!r) return;
       db.rounds = db.rounds.filter(function (x) { return x !== r; });
-      r.i = RANGES[r.range][1]; db.current = r; save(); ui.screen = 'hole'; render();
+      r.i = RANGES[r.range][1];
+      if (r.stop) { r.range = r.stop.range; r.i = r.stop.i; delete r.stop; }
+      var c = courseById(r.courseId); if (c && c.locked === false) r.learning = true;
+      db.current = r; save(); ui.screen = 'hole'; render();
     },
     share: function () { shareImage(); },
     'open-round': function (a) { ui.viewId = a; ui.fromHistory = true; ui.screen = 'summary'; render(); },
@@ -454,13 +483,42 @@
     restore: function () { var f = document.getElementById('restore-file'); f.onchange = function () { restore(f.files[0]); }; f.click(); }
   };
 
-  function finish() {
-    var r = db.current, c = courseById(r.courseId);
-    if (r.learning && c) {
-      db.customCourses = db.customCourses.map(function (x) { return x.id === c.id ? Object.assign({}, x, { pars: r.holes.map(function (h) { return h.par; }), locked: true }) : x; });
+  /* Numéros (à partir de 0) des trous qui ont un score, y compris celui proposé sur le trou affiché. */
+  function scored(r) {
+    var rg = RANGES[r.range], out = [];
+    for (var k = rg[1]; k <= rg[2]; k++) if (r.holes[k].score != null || (k === r.i && suggest(r.holes[k], r.mode === 'adv') != null)) out.push(k);
+    return out;
+  }
+
+  /* Range la partie en cours dans l'historique, complète ou non. Une partie de 18 arrêtée après
+     le 9 devient une partie « 9 aller » ; r.stop garde de quoi la reprendre. */
+  function closeRound() {
+    var r = db.current, rg = RANGES[r.range], list = scored(r), n = list.length;
+    for (var k = 0; k < n; k++) if (list[k] !== rg[1] + k) {
+      r.i = rg[1] + k; save(); ui.screen = 'hole'; render(); toast('Il manque le score du trou ' + (r.i + 1)); return null;
+    }
+    var h = r.holes[r.i];
+    if (h.score == null) h.score = suggest(h, r.mode === 'adv');
+    if (h.score != null && r.mode === 'adv' && h.lie == null && suggestLie(h)) h.lie = suggestLie(h);
+    if (n < rg[2] - rg[1] + 1) {
+      r.stop = { range: r.range, i: r.i };
+      if (r.range === 'all' && n === 9) r.range = 'front';
+    }
+    if (r.learning) {
+      /* Le par n'est figé que lorsque les 18 trous ont été joués au moins une fois. */
+      db.customCourses = db.customCourses.map(function (x) {
+        if (x.id !== r.courseId) return x;
+        var seen = r.holes.map(function (o, j) { return o.score != null || !!(x.seen && x.seen[j]); });
+        return Object.assign({}, x, { pars: r.holes.map(function (o) { return o.par; }), seen: seen, locked: seen.every(Boolean) });
+      });
     }
     delete r.i; delete r.learning;
     db.rounds.push(r); db.current = null; save();
+    return r;
+  }
+
+  function finish() {
+    var r = closeRound(); if (!r) return;
     ui.viewId = r.id; ui.fromHistory = false; ui.screen = 'summary'; render();
   }
 
@@ -526,7 +584,7 @@
     var LIE = { fw: 'Fairway', rough: 'Rough', sand: 'Bunker', trees: 'Arbres' };
     rounds.forEach(function (r) {
       var s = stats(r), d = new Date(r.date);
-      p1.push([d, r.player, r.courseName, r.kind === 'comp' ? 'Compétition' : 'Amicale', r.tee, RANGES[r.range][0], s.total, s.par, s.diff, s.fw, s.fwN, s.fwN ? s.fw / s.fwN : '', s.fwL, s.fwR, s.gir, s.played ? s.gir / s.played : '', s.putts, s.one, s.three, s.scr, s.scrN, s.sand, s.sandN, s.pen, s.under, s.pars, s.bog, s.dbl, r.mode === 'adv' ? 'Avancée' : 'Simple'].concat(r.mode === 'adv' ? AN.sg([r]).cats.map(function (c) { return c.value == null ? '' : Math.round(c.value * 100) / 100; }) : []));
+      p1.push([d, r.player, r.courseName, r.kind === 'comp' ? 'Compétition' : 'Amicale', r.tee, s.label, s.total, s.par, s.diff, s.fw, s.fwN, s.fwN ? s.fw / s.fwN : '', s.fwL, s.fwR, s.gir, s.played ? s.gir / s.played : '', s.putts, s.one, s.three, s.scr, s.scrN, s.sand, s.sandN, s.pen, s.under, s.pars, s.bog, s.dbl, r.mode === 'adv' ? 'Avancée' : 'Simple'].concat(r.mode === 'adv' ? AN.sg([r]).cats.map(function (c) { return c.value == null ? '' : Math.round(c.value * 100) / 100; }) : []));
       var rg = RANGES[r.range];
       r.holes.forEach(function (h, k) {
         if (k < rg[1] || k > rg[2] || h.score == null) return;
