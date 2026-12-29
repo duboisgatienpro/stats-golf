@@ -27,7 +27,7 @@
       txt(ctx, 'GOLF DE BRIGODE · BILAN DE PARTIE', tx, 82, 30, 600, '#D9EBDD');
       txt(ctx, fit(ctx, r.player, W - tx - M, 64, 800), tx, 156, 64, 800, '#FFFFFF');
       var rg = RANGES[r.range];
-      var meta = r.courseName + ' · ' + r.tee + (r.range === 'all' ? '' : ' · ' + rg[2]);
+      var meta = r.courseName + ' · ' + r.tee + (s.label === RANGES.all[2] ? '' : ' · ' + s.label);
       txt(ctx, fit(ctx, meta, W - tx - M, 32, 500), tx, 202, 32, 500, '#FFFFFF');
       txt(ctx, (r.kind === 'comp' ? 'Compétition' : 'Amicale') + ' · ' + new Date(r.date).toLocaleDateString('fr-FR'), tx, 236, 26, 500, '#D9EBDD');
 
@@ -37,7 +37,7 @@
       txt(ctx, String(s.total), M, y + 140, 120, 800, C.marine);
       ctx.font = '800 120px ' + SANS; var sw = ctx.measureText(String(s.total)).width;
       txt(ctx, fmt(s.diff), M + sw + 24, y + 140, 64, 800, s.diff > 0 ? C.orange : C.marine);
-      txt(ctx, s.played + ' trous joués · par ' + s.par, W - M, y + 30, 26, 500, C.label, 'right');
+      txt(ctx, s.played + (s.played > 1 ? ' trous joués' : ' trou joué') + ' · par ' + s.par, W - M, y + 30, 26, 500, C.label, 'right');
 
       // Tuiles
       y = 470;
